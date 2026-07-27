@@ -1,0 +1,8 @@
+domain,n,exact_dup_rows,exact_dup_pct,contradictory_dup_groups,contradictory_dup_rows,train_test_exact_leak,train_val_exact_leak
+phishing,15272,144,0.943,0,0,20,20
+fake_news,20456,0,0.0,0,0,0,0
+political_statements,12497,0,0.0,0,0,0,0
+product_reviews,20971,3,0.014,0,0,0,1
+job_scams,14295,9,0.063,0,0,1,1
+sms,6574,1,0.015,0,0,0,0
+twitter_rumours,5789,1,0.017,0,0,0,0

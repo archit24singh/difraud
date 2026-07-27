@@ -1,0 +1,2 @@
+domain,n,prevalence,flagged,flagged_pct,flagged_pos,flagged_neg,mean_quality
+fake_news,20456,0.4318,1526,7.46,665,861,0.7478

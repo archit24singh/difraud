@@ -1,0 +1,17 @@
+# Core dependencies. On a CPU-only box install torch from the CPU wheel index:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+datasets
+transformers
+torch
+scikit-learn
+cleanlab
+matplotlib
+pandas
+pyarrow
+huggingface_hub
+numpy
+scipy
+# notebook extras
+jupyter
+ipykernel
+tqdm

@@ -1,0 +1,8 @@
+domain,n,prevalence,flagged,flagged_pct,flagged_pos,flagged_neg,mean_quality
+phishing,15272,0.3977,100,0.655,43,57,0.9137
+fake_news,20456,0.4318,1526,7.46,665,861,0.7478
+political_statements,12497,0.6435,4809,38.481,3098,1711,0.5364
+product_reviews,20971,0.5003,7068,33.704,3555,3513,0.5521
+job_scams,14295,0.0419,1776,12.424,94,1682,0.7364
+sms,6574,0.1938,16,0.243,11,5,0.9173
+twitter_rumours,5789,0.3401,531,9.173,133,398,0.7335
