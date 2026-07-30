@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "difraud-pu-detector"
+version = "1.0.0"
+description = "Quality analysis and a PU / semi-supervised deception detector for the DIFrauD benchmark"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "ANALYSIS DIFRAUD" }]
+keywords = ["deception-detection", "fraud", "positive-unlabeled", "semi-supervised", "nnPU", "DIFrauD"]
+
+dependencies = [
+    "datasets",
+    "transformers",
+    "torch",
+    "scikit-learn",
+    "cleanlab",
+    "matplotlib",
+    "pandas",
+    "pyarrow",
+    "huggingface_hub",
+    "numpy",
+    "scipy",
+    "tabulate",
+]
+
+[project.optional-dependencies]
+notebook = ["jupyter", "ipykernel", "tqdm"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
