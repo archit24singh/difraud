@@ -1,0 +1,11 @@
+domain,c,seed,backbone,max_len,pi_used,method,train_sec,prauc,f1,recall_at_fpr10,threshold
+job_scams,0.1,0,bert-base-uncased,256,0.0419,naive_pn,1251.8,0.2384,0.2734,0.45,0.8973
+sms,0.1,0,bert-base-uncased,256,0.1938,naive_pn,476.0,0.9883,0.969,0.9922,0.5012
+sms,0.1,0,bert-base-uncased,256,0.1938,nnpu,900.5,0.984,0.9398,0.9922,0.289
+sms,0.1,0,bert-base-uncased,256,0.1938,nnpu_ssl,1203.2,0.9901,0.9502,1.0,0.0818
+sms,0.1,0,bert-base-uncased,256,0.1938,oracle,479.0,0.9995,0.9883,1.0,0.6726
+sms,0.1,1,bert-base-uncased,256,0.1938,naive_pn,478.6,0.9634,0.9618,1.0,0.4952
+sms,0.1,1,bert-base-uncased,256,0.1938,nnpu,909.9,0.9466,0.9015,0.9844,0.2642
+sms,0.1,1,bert-base-uncased,256,0.1938,nnpu_ssl,1214.4,0.99,0.973,0.9844,0.0332
+sms,0.1,1,bert-base-uncased,256,0.1938,oracle,488.8,0.9982,0.9845,1.0,0.0953
+sms,0.5,0,bert-base-uncased,256,0.1938,naive_pn,477.1,0.9956,0.9807,1.0,0.6373
