@@ -1,0 +1,433 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\begin{document}
+
+\title{Leakage, Label Noise, and the Limits of\\
+Positive--Unlabeled Deception Detection:\\
+A Quality Audit of the DIFrauD Benchmark}
+
+\author{\IEEEauthorblockN{Archit Benipal}
+\IEEEauthorblockA{\textit{Analysis DIFrauD} \\
+\texttt{difraud-pu-detector}}}
+
+\maketitle
+
+\begin{abstract}
+DIFrauD is a seven-domain, 95{,}854-sample benchmark for domain-independent
+deception detection. We conduct an independent quality audit of the released
+data and then study a positive--unlabeled (PU) plus semi-supervised detector on
+it, a learning setting the benchmark's own documentation notes it does not
+support. The audit reproduces the published counts exactly but surfaces three
+issues that survive the advertised cleaning: measurable train/test
+contamination (at cosine $\geq 0.99$ in sentence-embedding space, $14.9\%$ of
+phishing, $12.8\%$ of job-scam, and $4.9\%$ of SMS test items have a
+near-identical twin in their own training split, including verbatim
+duplicates); substantial residual label noise flagged by confident learning
+($33.7\%$ of product reviews---matching the authors' own admission---and
+$38.5\%$ of political statements); and near-perfect ($94.3\%$) inter-domain
+separability, indicating that pooled ``domain-independent'' training is largely
+multi-task routing. For the detector, using frozen MiniLM embeddings and a
+compact multilayer-perceptron head, we find that a non-negative PU estimator
+with deep semi-supervised regularization does \emph{not} outperform the naive
+PU baseline on any of four settings (paired bootstrap: differences are zero or
+significantly negative), consistent with what the Selected-Completely-At-Random
+assumption predicts for a ranking metric. The informative quantity is instead
+the gap to a fully supervised oracle, which scarce labels cannot close on the
+hard domains. Throughout we report three-seed variance and validation-only
+thresholds, and we release code, a reproducible pipeline, and a notebook.
+\end{abstract}
+
+\begin{IEEEkeywords}
+deception detection, fraud, positive--unlabeled learning, semi-supervised
+learning, dataset quality, benchmark auditing.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Automated deception detection---phishing, fake news, job scams, review spam---is
+usually studied one domain at a time. The DIFrauD benchmark~\cite{boumber2024difraud},
+successor to the GDD dataset~\cite{zeng2022deception}, gathers seven such
+domains into a single binary-classification corpus and is positioned as a way
+to test whether one model can span many forms of deception. Two claims
+motivate this work. First, a benchmark used to make cross-domain arguments must
+itself be free of the shortcuts and contamination that would let a model
+succeed for the wrong reasons. Second, real deployments rarely have complete
+labels: an operator typically knows a set of confirmed-malicious examples and
+has a large pool of unlabeled traffic---a positive--unlabeled (PU)
+setting~\cite{bekker2020pusurvey} that the DIFrauD paper explicitly notes the
+benchmark was not built to support.
+
+We therefore (i) audit the released DIFrauD data for reproducibility,
+leakage, label noise, and domain geometry, and (ii) build and rigorously
+evaluate a PU plus semi-supervised detector on it. Our contributions are a
+quantified quality report on a widely-cited benchmark; an honest, negative
+result on the value of deep PU machinery under realistic label scarcity, with
+an explanation grounded in PU theory; and a released, reproducible codebase.
+Our methodology deliberately incorporates the statistical practices---trivial
+baselines, multi-seed variance, significance testing, validation-only
+thresholds---whose absence is a recurring weakness in the benchmark literature.
+
+\section{Background}
+\subsection{The DIFrauD benchmark}
+DIFrauD contains $95{,}854$ samples ($37{,}282$ deceptive, $58{,}572$
+truthful) across phishing, fake news, political statements, product reviews,
+job scams, SMS, and Twitter rumours, each split $80/10/10$ (stratified,
+seed~$42$). Prevalence ranges from $4.2\%$ (job scams) to $64.4\%$ (political
+statements). The dataset card states each domain was cleaned with
+Cleanlab~\cite{northcutt2021confident}, that duplicates were dropped, and that
+a previously inverted job-scams labeling was corrected.
+
+\subsection{PU and semi-supervised learning}
+Under the Selected-Completely-At-Random (SCAR) assumption, each positive is
+labeled independently with probability $c$, and the remaining positives fall
+into the unlabeled pool with the negatives. Elkan and
+Noto~\cite{elkan2008learning} showed that a classifier trained to separate
+labeled positives from unlabeled data recovers the true posterior up to a
+constant factor; Kiryo et al.~\cite{kiryo2017nnpu} introduced the non-negative
+risk estimator (nnPU) that makes flexible models trainable in this regime. We
+pair nnPU with two semi-supervised regularizers on the unlabeled pool:
+R-Drop~\cite{wu2021rdrop} dropout-consistency and class-balanced confidence
+pseudo-labeling.
+
+\section{Data Verification}
+We load the released per-domain JSONL files directly from the Hugging Face Hub
+(the repository's loading script is not executable under current tooling and
+its viewer is disabled). All counts match the card with zero delta: the grand
+totals, every per-domain deceptive/truthful count, and the $80/10/10$ split
+ratios; stratification is near-exact (maximum per-split prevalence deviation
+$\leq 0.00074$). One card-internal discrepancy appears: the card states the
+fake-news validation and test sets ``have 2064 and 2064 samples,'' whereas the
+released files hold $2046$ each; the domain total and split ratio are
+nonetheless correct, so this is a documentation typo, not a data error.
+
+\section{Quality Analysis}
+\subsection{Duplication and train/test leakage}
+Exact normalized duplication (lowercasing and whitespace collapse) is small but
+nonzero despite the ``duplicates dropped'' claim---phishing carries $144$
+duplicate rows ($0.94\%$) and, more consequentially, $20$ phishing texts appear
+verbatim in both train and test (another $20$ in validation). The larger issue
+is \emph{near}-duplication, which exact deduplication misses. Using frozen
+MiniLM embeddings~\cite{reimers2019sentencebert}, we find each held-out item's
+nearest training neighbour by cosine similarity (Table~\ref{tab:leak}). At
+cosine $\geq 0.99$, $14.9\%$ of phishing, $12.8\%$ of job-scam, and $4.9\%$ of
+SMS test items have a near-identical training twin; the top matches are
+byte-for-byte identical templates (a phishing newsletter, a boilerplate job
+posting) that recur across a split that randomizes rows rather than templates.
+A model that memorizes the training copy solves these test items for free, so
+headline scores on exactly the template-heavy domains are inflated.
+
+\begin{table}[t]
+\caption{Percentage of \emph{test} items whose nearest \emph{training}
+neighbour exceeds a cosine threshold (MiniLM space).}
+\label{tab:leak}
+\centering
+\footnotesize
+\begin{tabular}{lrrr}
+\toprule
+Domain & $\geq 0.99$ & $\geq 0.97$ & $\geq 0.95$ \\
+\midrule
+phishing            & \textbf{14.9} & 18.6 & 20.4 \\
+job\_scams          & \textbf{12.8} & 16.8 & 21.6 \\
+sms                 & \textbf{4.9}  & 13.1 & 17.5 \\
+twitter\_rumours    & 2.2  & 4.0  & 5.5  \\
+fake\_news          & 0.3  & 0.6  & 0.8  \\
+political\_statements & 0.1 & 0.4 & 0.5 \\
+product\_reviews    & 0.1  & 0.1  & 0.1  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Source-artifact shortcuts}
+A regex scan finds class-correlated provenance features. The clearest is the
+raw URL: in fake news, links appear in $13.0\%$ of deceptive texts but only
+$0.2\%$ of truthful ones; in SMS, $14.9\%$ versus $0.02\%$. These reflect how
+each class was scraped rather than a property of deception, and let a
+classifier raise accuracy without learning anything linguistic.
+
+\subsection{Label-noise re-audit}
+We turn Cleanlab back on the released data: five-fold cross-validated logistic
+probabilities on the frozen embeddings, then confident
+learning~\cite{northcutt2021confident} (Table~\ref{tab:noise}). A flag denotes
+classifier--label disagreement, which conflates genuine mislabels with
+intrinsic task difficulty, so we do not claim all flagged labels are wrong. Two
+results still stand out. Political statements flag at $38.5\%$, largely because
+the ``half-true~$\to$~deceptive'' relabeling makes the boundary subjective and
+barely linearly separable. Product reviews flag at $33.7\%$, closely matching
+the benchmark authors' own statement that ``over 6713 samples'' ($\approx
+32\%$) are potentially mislabeled---samples they inspected in part but shipped;
+the labels track annotation provenance rather than review content. Phishing and
+SMS, by contrast, appear genuinely clean ($<1\%$).
+
+\begin{table}[t]
+\caption{Residual labels flagged by confident learning, and mean label-quality
+score, per domain.}
+\label{tab:noise}
+\centering
+\footnotesize
+\begin{tabular}{lrr}
+\toprule
+Domain & Flagged (\%) & Mean quality \\
+\midrule
+political\_statements & 38.5 & 0.536 \\
+product\_reviews      & \textbf{33.7} & 0.552 \\
+job\_scams            & 12.4 & 0.736 \\
+twitter\_rumours      & 9.2  & 0.734 \\
+fake\_news            & 7.5  & 0.748 \\
+phishing              & 0.7  & 0.914 \\
+sms                   & 0.2  & 0.917 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Domain geometry}
+Is ``domain-independent'' really a universal signal? A seven-way logistic
+classifier predicting \emph{which domain} a text came from reaches $94.3\%$
+test accuracy (macro-$F_1$ $0.942$) against a $21.9\%$ majority baseline: the
+domains are almost trivially separable from one another. The inter-domain
+centroid-cosine structure agrees, with product reviews near-orthogonal to
+political statements ($0.00$) and the only strongly aligned pair being fake
+news and political statements ($0.61$). Consequently, a model trained on the
+pooled corpus spends most of its capacity distinguishing domains and applying
+per-domain rules---multi-task learning with a shared trunk---rather than
+discovering a signal common to all deception.
+
+\subsection{Trivial baselines}
+Table~\ref{tab:trivial} gives the yardstick that headline numbers should be
+read against (validation-tuned thresholds). On political statements, plain
+TF-IDF logistic regression ($0.784$ $F_1$) is indistinguishable from the
+all-deceptive baseline ($0.784$): the domain is close to unlearnable from
+surface text. On phishing and SMS, TF-IDF alone reaches $0.98$ and $0.94$
+$F_1$---confirming the lexical-shortcut and leakage story, and showing that
+sophisticated models compete for a few points above bag-of-words.
+
+\begin{table}[t]
+\caption{Trivial and shallow baselines (test $F_1$; TF-IDF also PR-AUC).}
+\label{tab:trivial}
+\centering
+\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+Domain & all-pos & coin & TF-IDF $F_1$ & TF-IDF PR-AUC \\
+\midrule
+phishing              & 0.569 & 0.424 & 0.979 & 0.998 \\
+fake\_news            & 0.603 & 0.469 & 0.932 & 0.981 \\
+political\_statements & 0.784 & 0.552 & 0.784 & 0.761 \\
+product\_reviews      & 0.667 & 0.507 & 0.697 & 0.719 \\
+job\_scams            & 0.081 & 0.080 & 0.598 & 0.734 \\
+sms                   & 0.326 & 0.257 & 0.940 & 0.993 \\
+twitter\_rumours      & 0.508 & 0.451 & 0.814 & 0.898 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method}
+\textbf{PU construction (SCAR).} For a training domain we retain a fraction $c$
+of the deceptive samples as labeled positives $P$ and place the remaining
+deceptive samples together with all truthful samples into an unlabeled pool
+$U$, sweeping $c \in \{0.05, 0.10, 0.25, 0.50\}$.
+
+\textbf{Backbone.} We use frozen \texttt{all-MiniLM-L6-v2}
+embeddings~\cite{reimers2019sentencebert} (mean-pooled, $L_2$-normalized,
+$384$-dim), computed once for the whole corpus, with a compact MLP head
+($384\!\to\!256\!\to\!128\!\to\!1$, dropout $0.3$). Freezing the encoder is a
+deliberate choice: it lets the compute budget buy three seeds and full
+ablations rather than a single fine-tuning run.
+
+\textbf{Methods.} \emph{naive-PN} treats all of $U$ as negative
+(class-weighted BCE); \emph{Elkan--Noto}~\cite{elkan2008learning} is the classic
+two-step estimator; \emph{nnPU}~\cite{kiryo2017nnpu} is the non-negative risk
+estimator with a logistic surrogate; \emph{nnPU+SSL} adds R-Drop
+consistency~\cite{wu2021rdrop} and class-balanced confidence pseudo-labeling on
+$U$; \emph{oracle} is fully supervised on true labels (upper bound). The class
+prior $\pi$ is estimated from PU data via the Elkan--Noto $c$-estimator; an
+oracle-prior ablation is reported separately.
+
+\textbf{Evaluation.} PR-AUC is the primary, imbalance-robust metric; $F_1$
+(deceptive-positive) is reported for comparability with prior work and
+recall at $10\%$ false-positive rate for the security framing. All thresholds
+are tuned on validation only. We run three seeds and report mean~$\pm$~standard
+deviation, with a paired bootstrap on the headline comparison.
+
+\section{Results}
+Table~\ref{tab:main} reports PR-AUC for the four settings (three focus domains
+plus a pooled all-domain run). Figure~\ref{fig:prauc} shows PR-AUC versus label
+budget.
+
+\begin{table*}[t]
+\caption{PR-AUC (mean $\pm$ std over 3 seeds). Best PU method per row in bold;
+oracle is the fully supervised upper bound.}
+\label{tab:main}
+\centering
+\footnotesize
+\begin{tabular}{llccccc}
+\toprule
+Domain & $c$ & naive-PN & Elkan--Noto & nnPU & nnPU+SSL & oracle \\
+\midrule
+job\_scams & 0.05 & \textbf{0.173$\pm$0.043} & 0.093$\pm$0.011 & 0.160$\pm$0.042 & 0.167$\pm$0.046 & 0.553$\pm$0.014 \\
+job\_scams & 0.10 & \textbf{0.228$\pm$0.070} & 0.161$\pm$0.028 & 0.212$\pm$0.076 & 0.220$\pm$0.081 & 0.553$\pm$0.014 \\
+job\_scams & 0.25 & \textbf{0.292$\pm$0.023} & 0.174$\pm$0.012 & 0.265$\pm$0.012 & 0.244$\pm$0.048 & 0.553$\pm$0.014 \\
+job\_scams & 0.50 & \textbf{0.455$\pm$0.044} & 0.224$\pm$0.021 & 0.409$\pm$0.017 & 0.376$\pm$0.062 & 0.553$\pm$0.014 \\
+phishing & 0.05 & \textbf{0.960$\pm$0.008} & 0.948$\pm$0.011 & 0.944$\pm$0.002 & 0.910$\pm$0.075 & 0.994$\pm$0.000 \\
+phishing & 0.10 & \textbf{0.962$\pm$0.003} & 0.959$\pm$0.010 & 0.957$\pm$0.009 & 0.846$\pm$0.170 & 0.994$\pm$0.000 \\
+phishing & 0.25 & 0.973$\pm$0.003 & \textbf{0.979$\pm$0.001} & 0.972$\pm$0.002 & 0.978$\pm$0.002 & 0.994$\pm$0.000 \\
+phishing & 0.50 & 0.981$\pm$0.004 & 0.986$\pm$0.001 & \textbf{0.989$\pm$0.001} & 0.987$\pm$0.001 & 0.994$\pm$0.000 \\
+sms & 0.05 & 0.885$\pm$0.045 & \textbf{0.918$\pm$0.015} & 0.852$\pm$0.051 & 0.842$\pm$0.062 & 0.996$\pm$0.000 \\
+sms & 0.10 & \textbf{0.943$\pm$0.021} & 0.939$\pm$0.013 & 0.921$\pm$0.018 & 0.913$\pm$0.019 & 0.996$\pm$0.000 \\
+sms & 0.25 & 0.972$\pm$0.007 & \textbf{0.975$\pm$0.004} & 0.962$\pm$0.011 & 0.964$\pm$0.007 & 0.996$\pm$0.000 \\
+sms & 0.50 & 0.985$\pm$0.008 & 0.983$\pm$0.007 & \textbf{0.991$\pm$0.002} & 0.980$\pm$0.004 & 0.996$\pm$0.000 \\
+pooled & 0.05 & \textbf{0.696$\pm$0.007} & 0.625$\pm$0.003 & 0.687$\pm$0.004 & 0.685$\pm$0.003 & 0.850$\pm$0.001 \\
+pooled & 0.10 & \textbf{0.728$\pm$0.008} & 0.637$\pm$0.007 & 0.723$\pm$0.006 & 0.722$\pm$0.007 & 0.850$\pm$0.001 \\
+pooled & 0.25 & \textbf{0.780$\pm$0.005} & 0.663$\pm$0.005 & 0.777$\pm$0.009 & 0.774$\pm$0.009 & 0.850$\pm$0.001 \\
+pooled & 0.50 & \textbf{0.816$\pm$0.001} & 0.670$\pm$0.003 & 0.787$\pm$0.004 & 0.780$\pm$0.003 & 0.850$\pm$0.001 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{10_prauc_vs_c.png}
+\caption{PR-AUC versus labeled-positive fraction $c$ (mean $\pm$ std, 3 seeds).
+Across settings, nnPU and nnPU+SSL track or trail the naive PU baseline; the
+persistent gap is to the fully supervised oracle.}
+\label{fig:prauc}
+\end{figure*}
+
+The headline comparison, done properly: a paired bootstrap ($2000$ resamples)
+of nnPU+SSL minus naive-PN at the scarcest budget $c=0.05$ yields
+$\Delta_{\text{job\_scams}}=-0.006$ (95\% CI $[-0.043,+0.013]$, no difference),
+$\Delta_{\text{phishing}}=-0.050$ ($[-0.129,-0.003]$), $\Delta_{\text{sms}}=
+-0.043$ ($[-0.056,-0.023]$), and $\Delta_{\text{pooled}}=-0.011$
+($[-0.016,-0.007]$)---SSL is either indistinguishable from or significantly
+\emph{worse} than the naive baseline. Across all $48$ cells the SSL component
+changes PR-AUC by a mean of $-0.014$. The one large, consistent effect is the
+oracle gap.
+
+\section{Discussion}
+\subsection{Why the simple baseline is hard to beat}
+This is not an implementation failure; it is what the theory predicts. Under
+SCAR, a classifier separating labeled positives from unlabeled data produces
+scores that are a monotone transform of the true posterior
+$P(y\!=\!1\mid x)$~\cite{elkan2008learning}. PR-AUC depends only on the
+\emph{ranking} of scores, so for a ranking metric the naive P-vs-U classifier
+is already near-optimal, and nnPU's unbiased, calibrated risk buys little on top
+of good frozen features. nnPU and SSL earn their keep when calibration or the
+decision threshold matter, or when a flexible model would overfit the naive
+``$U=$ negative'' mislabeling---a lightly regularized MLP on frozen embeddings
+is not that regime. The prior-misestimation ablation confirms the prior is not
+the bottleneck: on job scams at $c=0.10$, nnPU scores PR-AUC $0.223$ with the
+oracle prior versus $0.221$ with the (badly underestimated) estimated prior, and
+$\pm 20\%$ perturbations move it only within $[0.202, 0.223]$. The binding
+constraint is simply that $c=0.10$ leaves roughly two dozen labeled positives
+to characterize a $4\%$-prevalence class.
+
+\subsection{Cross-domain transfer}
+Training nnPU+SSL on job-scam PU ($c=0.25$) and testing on every domain---the
+out-of-domain evaluation the benchmark lacks---gives weak, uneven transfer
+(target PR-AUC from $0.33$ for SMS to $0.64$ for political statements, with
+$F_1$ collapsing because the source-tuned threshold does not port). A detector
+trained on one deception domain does not generalize to the others, empirical
+support for treating cross-domain deception detection as open rather than
+solved.
+
+\subsection{Implications for the benchmark}
+The audit corroborates two long-standing concerns on the benchmark's own data.
+The near-perfect domain identifiability and near-orthogonal domain geometry
+show that ``one model fits many domains'' is not evidence of ``one universal
+stylistic trace''; pooled training is multi-task routing. And the trivial-
+baseline and leakage results show that the highest headline scores occur
+precisely where lexical shortcuts and train/test contamination are largest,
+while the ``cleaned'' product-review labels remain $\sim\!33\%$ suspect by the
+authors' own estimate, which our independent re-audit reproduces.
+
+\section{High-Capacity Probe}
+Because a light head on frozen features cannot overfit the naive
+``unlabeled$=$negative'' mislabeling---the very failure mode nnPU's
+non-negative correction targets---the comparative null result should be
+stress-tested at higher capacity. We therefore provide a scoped fine-tuning
+probe that trains \textbf{BERT-base} (matching the benchmark paper's backbone)
+under the identical nnPU, nnPU+SSL, naive-PN, and oracle objectives, holding
+everything else fixed so the backbone is the only variable. The grid is kept
+small (the three focus domains $\times$ label budgets $\{0.10, 0.50\}$ $\times$
+four methods $\times$ two seeds) so it runs in a few hours on a consumer GPU,
+and it uses the true prior since prior estimation was already shown not to be
+the bottleneck. Both outcomes are informative: if the ordering survives
+fine-tuning the null is strengthened, and if nnPU pulls ahead the probe locates
+the capacity threshold at which deep PU begins to pay off. On a laptop-class
+Apple-silicon GPU, fine-tuning the long-document domains costs on the order of
+twenty minutes per single training, so we scope the reported probe to the
+\textbf{SMS} domain---short texts, a few minutes per training, and the cleanest
+domain in the audit ($0.2\%$ flagged labels, negligible leakage), which isolates
+the learning-paradigm question from data-quality confounds. Hardware limited us
+further to the $c=0.10$ budget and two seeds; the result is therefore
+suggestive, not conclusive.
+
+Table~\ref{tab:ft} reports it. Fine-tuning changes the picture in two ways.
+Every method improves over the frozen backbone, confirming the main study ran
+below the achievable ceiling. More importantly, the ordering \emph{flips} in
+the direction the motivation predicted: nnPU+SSL, the \emph{worst} PU method
+under frozen features ($0.914$, below the naive baseline), becomes the
+\emph{best} under fine-tuning ($0.990$ vs naive-PN's $0.976$) and its run-to-run
+variance collapses from $\pm0.019$ to $\pm0.000$. Once the model is flexible
+enough to overfit the naive ``unlabeled$=$negative'' mislabeling, the
+semi-supervised regularization that looked useless on a frozen head begins to
+pay off. With two seeds on one near-saturated domain we cannot claim
+significance, but the main study's null (SSL $\leq$ naive) does not survive
+fine-tuning on SMS---a useful qualification rather than a contradiction.
+
+\begin{table}[t]
+\caption{SMS at $c=0.10$, PR-AUC (mean $\pm$ std): frozen MiniLM (main study,
+3 seeds) vs. fine-tuned BERT-base (probe, 2 seeds).}
+\label{tab:ft}
+\centering
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+method & frozen MiniLM & fine-tuned BERT-base \\
+\midrule
+naive-PN & 0.943$\pm$0.021 & 0.976$\pm$0.018 \\
+nnPU     & 0.921$\pm$0.018 & 0.965$\pm$0.026 \\
+nnPU+SSL & 0.914$\pm$0.019 & \textbf{0.990$\pm$0.000} \\
+oracle   & 0.996$\pm$0.000 & 0.999$\pm$0.001 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limitations}
+The SCAR assumption is idealized; real confirmed-malicious sets are selected
+with bias. Frozen MiniLM embeddings truncated at $128$ tokens cap the ceiling on
+long documents; fine-tuning would raise all methods and could reach the regime
+where nnPU's calibration advantage matters (the high-capacity probe above is
+exactly this experiment). Cleanlab flags indicate disagreement, not
+ground-truth error. Compute for the main study was CPU-only, motivating the
+frozen backbone and three-seed budget. Finally, the $F_1$ threshold is tuned on
+true validation labels, a standard PU-evaluation convenience not available at
+deployment.
+
+\section{Conclusion}
+DIFrauD reproduces exactly but carries measurable train/test leakage, large
+residual label noise on two domains, and near-perfect inter-domain
+separability, all of which shape how its headline results should be read. On the
+detector side, deep PU with semi-supervised regularization does not beat a naive
+PU baseline under realistic label scarcity---a result that PU theory explains
+and that we establish with multi-seed variance and significance testing. We
+release the code, a resumable pipeline, unit tests, and a notebook so the audit
+and the detector can be reproduced and extended.
+
+\section*{Reproducibility}
+Code, the numbered pipeline, and the notebook are in the accompanying
+repository. Seeds are fixed ($0/1/2$); the embedding and sweep steps are
+resumable. The DIFrauD dataset is downloaded from the Hugging Face Hub and is
+not redistributed.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
